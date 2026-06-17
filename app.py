@@ -8,8 +8,6 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gesture_detector import detect_gesture_once
-
 
 st.set_page_config(
     page_title="Gesture Car Racing Game",
@@ -75,30 +73,22 @@ def asset_data_uri(filename, max_width=900):
 
     mime_type = "image/png"
     try:
-        import cv2
-        import numpy as np
+        from io import BytesIO
 
-        image = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_UNCHANGED)
-        if image is not None:
-            height, width = image.shape[:2]
-            if max_width and width > max_width:
-                scale = max_width / width
-                image = cv2.resize(
-                    image,
-                    (max_width, max(1, int(height * scale))),
-                    interpolation=cv2.INTER_AREA,
-                )
+        from PIL import Image
 
-            has_alpha = image.ndim == 3 and image.shape[2] == 4
-            if has_alpha:
-                ok, buffer = cv2.imencode(".png", image, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+        with Image.open(BytesIO(image_bytes)) as image:
+            image.thumbnail((max_width, max_width * 2), Image.Resampling.LANCZOS)
+
+            buffer = BytesIO()
+            if image.mode in ("RGBA", "LA"):
+                image.save(buffer, format="PNG", optimize=True)
                 mime_type = "image/png"
             else:
-                ok, buffer = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 84])
+                image.convert("RGB").save(buffer, format="JPEG", quality=84, optimize=True)
                 mime_type = "image/jpeg"
 
-            if ok:
-                image_bytes = buffer.tobytes()
+            image_bytes = buffer.getvalue()
     except Exception:
         pass
 
@@ -2077,11 +2067,6 @@ if menu == "Home":
 
 elif menu == "Play Game":
     render_arcade_game(st.session_state.player_name)
-
-    with st.expander("MediaPipe hand gesture model"):
-        if st.button("Detect Gesture Once"):
-            gesture = detect_gesture_once()
-            st.write("Detected Gesture:", gesture)
 
 elif menu == "Leaderboard":
     st.subheader("Leaderboard")

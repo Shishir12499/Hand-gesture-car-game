@@ -1,6 +1,6 @@
 # Gesture Car Racing Game
 
-A Streamlit car racing game controlled by buttons or one-shot webcam hand gestures.
+A deployable Streamlit car racing game with browser-based MediaPipe hand gestures.
 
 ## Run
 
@@ -9,9 +9,13 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## Gesture Model
+## Streamlit Cloud
 
-The app uses the MediaPipe Hands model in `gesture_detector.py`.
+Use `app.py` as the app entry point.
+
+The webcam runs in the visitor's browser through MediaPipe JavaScript, so it works after deployment without `cv2.VideoCapture(0)`.
+
+## Gesture Controls
 
 - Move an open hand to the left side of the camera view for `left`.
 - Move an open hand to the right side of the camera view for `right`.
