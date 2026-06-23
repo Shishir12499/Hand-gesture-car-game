@@ -1,5 +1,6 @@
 import os
 import base64
+import html
 import json
 import random
 import time
@@ -7,6 +8,14 @@ import time
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+
+from hand_gesture import (
+    CAMERA_OPTIONS,
+    HAND_OPTIONS,
+    MEDIAPIPE_CAMERA_UTILS_URL,
+    MEDIAPIPE_HANDS_ASSET_BASE,
+    MEDIAPIPE_HANDS_URL,
+)
 
 
 st.set_page_config(
@@ -323,6 +332,62 @@ def render_home_page(player_name):
     components.html(home_html, height=860, scrolling=False)
 
 
+def render_login_panel():
+    st.markdown(
+        """
+        <div class="login-shell">
+          <div class="login-copy">
+            <div class="login-kicker">Player Login</div>
+            <h2>Enter The Garage</h2>
+            <p>Choose your racer name before starting. Your crash scores and best runs will show with this name on the leaderboard.</p>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    with st.form("player_login_form"):
+        default_name = "" if st.session_state.player_name == "Player" else st.session_state.player_name
+        player_name = st.text_input(
+            "Racer name",
+            value=default_name,
+            placeholder="Enter your player name",
+            max_chars=24,
+        )
+        gamer_id = st.text_input(
+            "Gamer ID",
+            value=st.session_state.get("gamer_id", ""),
+            placeholder="Optional, example: SPEED99",
+            max_chars=18,
+        )
+        remember_login = st.checkbox("Remember me on this device", value=True)
+        submitted = st.form_submit_button("Login & Start Game")
+
+    if submitted:
+        cleaned_name = player_name.strip()
+        if not cleaned_name:
+            st.error("Please enter your racer name to continue.")
+            return
+
+        st.session_state.player_name = cleaned_name
+        st.session_state.gamer_id = gamer_id.strip()
+        st.session_state.remember_login = remember_login
+        st.session_state.logged_in = True
+        st.query_params["page"] = "Play Game"
+        st.rerun()
+
+    st.markdown(
+        """
+        <div class="login-benefits">
+          <div><strong>Guest safe</strong><span>No password needed for this local game.</span></div>
+          <div><strong>Leaderboard ready</strong><span>Your name appears with crash scores.</span></div>
+          <div><strong>Instant play</strong><span>Login opens the racing screen directly.</span></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def render_arcade_game(player_name):
     assets = {
         "road": asset_data_uri("road.png", max_width=760),
@@ -331,6 +396,8 @@ def render_arcade_game(player_name):
         "start": asset_data_uri("start.png", max_width=760),
         "crash": asset_data_uri("crash.png", max_width=760),
     }
+
+    hand_options = json.dumps(HAND_OPTIONS)
 
     game_html = """
 <style>
@@ -864,8 +931,8 @@ def render_arcade_game(player_name):
     }
 
     showGestureStatus("Loading hand control...");
-    await loadExternalScript("https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js");
-    await loadExternalScript("https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js");
+    await loadExternalScript("__MEDIAPIPE_CAMERA_UTILS_URL__");
+    await loadExternalScript("__MEDIAPIPE_HANDS_URL__");
     return Boolean(window.Hands && window.Camera);
   }
 
@@ -982,15 +1049,10 @@ def render_arcade_game(player_name):
       showGestureStatus("Opening camera...");
 
       const hands = new Hands({
-        locateFile: (file) => "https://cdn.jsdelivr.net/npm/@mediapipe/hands/" + file,
+        locateFile: (file) => "__MEDIAPIPE_HANDS_ASSET_BASE__" + file,
       });
 
-      hands.setOptions({
-        maxNumHands: 1,
-        modelComplexity: 0,
-        minDetectionConfidence: 0.55,
-        minTrackingConfidence: 0.5,
-      });
+      hands.setOptions(__HAND_OPTIONS__);
 
       hands.onResults((results) => {
         drawGesturePreview(results);
@@ -1022,8 +1084,8 @@ def render_arcade_game(player_name):
             state.gestureBusy = false;
           }
         },
-        width: 192,
-        height: 144,
+        width: __CAMERA_WIDTH__,
+        height: __CAMERA_HEIGHT__,
       });
 
       await state.gestureCamera.start();
@@ -1230,6 +1292,12 @@ def render_arcade_game(player_name):
         "__CRASH__": assets["crash"],
         "__PLAYER_NAME__": json.dumps(player_name)[1:-1],
         "__PLAYER__": json.dumps(f"Ready, {player_name}")[1:-1],
+        "__MEDIAPIPE_CAMERA_UTILS_URL__": MEDIAPIPE_CAMERA_UTILS_URL,
+        "__MEDIAPIPE_HANDS_URL__": MEDIAPIPE_HANDS_URL,
+        "__MEDIAPIPE_HANDS_ASSET_BASE__": MEDIAPIPE_HANDS_ASSET_BASE,
+        "__HAND_OPTIONS__": hand_options,
+        "__CAMERA_WIDTH__": str(CAMERA_OPTIONS["width"]),
+        "__CAMERA_HEIGHT__": str(CAMERA_OPTIONS["height"]),
     }
 
     for token, value in replacements.items():
@@ -1878,11 +1946,24 @@ if "score_saved" not in st.session_state:
 if "player_name" not in st.session_state:
     st.session_state.player_name = "Player"
 
+if "gamer_id" not in st.session_state:
+    st.session_state.gamer_id = ""
+
+if "remember_login" not in st.session_state:
+    st.session_state.remember_login = True
+
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+
 menu_options = ["Home", "Play Game", "Leaderboard", "How To Play", "About"]
 requested_page = st.query_params.get("page", "Home")
 if requested_page not in menu_options:
     requested_page = "Home"
 menu = requested_page
+
+if menu == "Play Game" and not st.session_state.logged_in:
+    menu = "Home"
+    st.query_params["page"] = "Home"
 
 st.markdown(
     """
@@ -1925,6 +2006,87 @@ st.markdown(
         background: linear-gradient(90deg, #4b8dff, #bb46ff);
         color: white;
         font-weight: 850;
+      }
+
+      .login-shell {
+        margin: -18px 0 16px;
+        padding: 20px;
+        border-radius: 8px;
+        background:
+          linear-gradient(135deg, rgba(75, 141, 255, 0.2), rgba(255, 207, 51, 0.12)),
+          #101722;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+
+      .login-copy {
+        max-width: 760px;
+      }
+
+      .login-kicker {
+        color: #ffcf33;
+        font-size: 13px;
+        font-weight: 900;
+        text-transform: uppercase;
+      }
+
+      .login-copy h2 {
+        margin: 7px 0 8px;
+        font-size: clamp(30px, 5vw, 54px);
+        line-height: 1;
+      }
+
+      .login-copy p {
+        margin: 0;
+        color: #d4dceb;
+        font-size: 17px;
+        line-height: 1.5;
+        font-weight: 650;
+      }
+
+      .login-benefits {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .login-benefits > div {
+        min-height: 86px;
+        padding: 14px;
+        border-radius: 8px;
+        background: #111722;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+      }
+
+      .login-benefits strong,
+      .login-benefits span {
+        display: block;
+      }
+
+      .login-benefits strong {
+        color: #ffffff;
+        margin-bottom: 6px;
+        font-size: 15px;
+      }
+
+      .login-benefits span {
+        color: #aebbd0;
+        font-size: 13px;
+        line-height: 1.35;
+        font-weight: 650;
+      }
+
+      div[data-testid="stForm"] {
+        padding: 18px;
+        border-radius: 8px;
+        background: #0e141f;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+
+      @media (max-width: 760px) {
+        .login-benefits {
+          grid-template-columns: 1fr;
+        }
       }
     </style>
     """,
@@ -2038,32 +2200,59 @@ st.sidebar.markdown(
         color: transparent;
       ">Turbo Racer</div>
       <div class="side-actions">
-        <a class="side-action guide __HOME_ACTIVE__" href="?page=Home" target="_top">Home</a>
-        <a class="side-action start __PLAY_ACTIVE__" href="?page=Play%20Game" target="_top">Start Game</a>
+        <a class="side-action start __PLAY_ACTIVE__" href="__PLAY_HREF__" target="_top">__PLAY_TEXT__</a>
         <a class="side-action leaderboard __LEADERBOARD_ACTIVE__" href="?page=Leaderboard" target="_top">Leaderboard</a>
         <a class="side-action guide __GUIDE_ACTIVE__" href="?page=How%20To%20Play" target="_top">How to Play</a>
         <a class="side-action about __ABOUT_ACTIVE__" href="?page=About" target="_top">About</a>
       </div>
     </div>
     """
-    .replace("__HOME_ACTIVE__", "active" if menu == "Home" else "")
     .replace("__PLAY_ACTIVE__", "active" if menu == "Play Game" else "")
     .replace("__LEADERBOARD_ACTIVE__", "active" if menu == "Leaderboard" else "")
     .replace("__GUIDE_ACTIVE__", "active" if menu == "How To Play" else "")
-    .replace("__ABOUT_ACTIVE__", "active" if menu == "About" else ""),
+    .replace("__ABOUT_ACTIVE__", "active" if menu == "About" else "")
+    .replace("__PLAY_HREF__", "?page=Play%20Game" if st.session_state.logged_in else "?page=Home")
+    .replace("__PLAY_TEXT__", "Start Game" if st.session_state.logged_in else "Login to Play"),
     unsafe_allow_html=True,
 )
+
+if st.session_state.logged_in:
+    sidebar_player_name = html.escape(st.session_state.player_name)
+    sidebar_gamer_id = html.escape(st.session_state.gamer_id or "Guest racer")
+    st.sidebar.markdown(
+        f"""
+        <div style="
+          margin-top: 10px;
+          padding: 12px;
+          border-radius: 8px;
+          background: rgba(255, 255, 255, 0.07);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+        ">
+          <div style="font-size: 12px; color: #9fb2d1; font-weight: 850; text-transform: uppercase;">Signed in as</div>
+          <div style="margin-top: 4px; font-size: 18px; font-weight: 950;">{sidebar_player_name}</div>
+          <div style="margin-top: 2px; color: #b7c3d8; font-size: 13px; font-weight: 700;">{sidebar_gamer_id}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if st.sidebar.button("Logout / Change Player"):
+        st.session_state.logged_in = False
+        st.session_state.player_name = "Player"
+        st.session_state.gamer_id = ""
+        st.query_params["page"] = "Home"
+        st.rerun()
 
 if menu == "Home":
     render_home_page(st.session_state.player_name)
 
-    with st.container():
-        st.subheader("Player Profile")
-        name = st.text_input("Enter your name", value=st.session_state.player_name)
-
-        if st.button("Save Name"):
-            st.session_state.player_name = name
-            st.success("Name saved successfully!")
+    if st.session_state.logged_in:
+        st.success(f"Welcome back, {st.session_state.player_name}. You are ready to race.")
+        if st.button("Continue To Game"):
+            st.query_params["page"] = "Play Game"
+            st.rerun()
+    else:
+        render_login_panel()
 
 elif menu == "Play Game":
     render_arcade_game(st.session_state.player_name)
